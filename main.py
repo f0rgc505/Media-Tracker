@@ -5,37 +5,46 @@ import pandas as pd
 #Provides us with a GUI for displayinh the data
 import tkinter as tk
 
-#.fillna stops empty values from appearing as 'nan'
-movies = pd.read_csv("tmdb_5000_movies.csv").fillna("")
+#We need the json and os in order to store movies saved to the watchlist
+#json stores data in a plain text format (so we can easily understnd it). We are using it as it's build into python
+import json
+#OS allows our program to interact with the oparating system. This allows us to store a local copy of the data
+import os
+
+movies = pd.read_csv("tmdb_5000_movies.csv")
 credits = pd.read_csv("tmdb_5000_credits.csv")
+
+#.fillna stops empty values from appearing as 'nan'
+#Only the text columns are filled, because filling number columns with "" causes a pandas warning
+text_columns = movies.select_dtypes(exclude="number").columns
+movies[text_columns] = movies[text_columns].fillna("")
 
 
 #Starts as an empty table which will get continously updated with eachh searc
 results = movies.iloc[0:0]
 
+watchlist_file = "watchlist.json"
 
-
-
-
-#Creates a window for the GUI
-window = tk.Tk()
-
-#Creates a text field
-entry = tk.Entry(window)
-entry.pack()
-
-label = tk.Label(window, text="")
-label.pack()
-
-#Creates a listbox to display the results of the search
-listbox = tk.Listbox(window)
-listbox.pack()
+#Pulls the existing watchlist from it's file or creates a new one
+if os.path.exists(watchlist_file):
+    #If the file is empty or damaged, start with a new watchlist instead of crashing
+    try:
+        with open(watchlist_file, "r") as f:
+            watchlist = json.load(f)
+    except json.JSONDecodeError:
+        watchlist = []
+else:
+    watchlist = []
 
 def get_movie():
     #We can convert results to global so it can be used in more places
     global results
     #Reads what is typed in the box and removes any whitespace
     name = entry.get().strip()
+
+    #Does nothing if the search box is empty (otherwise every film would be listed)
+    if not name:
+        return
 
     #Clears the previous lists details
     listbox.delete(0, tk.END)
@@ -55,6 +64,71 @@ def get_movie():
     else:
         for title in results["title"]:
             listbox.insert(tk.END, title)
+
+#Creates a window for the GUI
+window = tk.Tk()
+
+#Creates a text field
+entry = tk.Entry(window)
+entry.pack()
+
+#Search button sits directly below the text field
+button = tk.Button(window, text="Search", command=get_movie)
+button.pack()
+
+#wraplength and justify are set here so every message wraps, not just film details
+label = tk.Label(window, text="", wraplength=400, justify="left")
+label.pack()
+
+#Creates a listbox to display the results of the search
+#exportselection=False stops this list losing its selection when the watchlist is clicked
+listbox = tk.Listbox(window, exportselection=False)
+listbox.pack()
+
+
+def save_watchlist():
+    with open(watchlist_file, "w") as f:
+        json.dump(watchlist, f)
+
+def add_to_watchlist():
+    selected_media = listbox.curselection()
+    if  not selected_media:
+        label.config(text="Please select a movie to add to your watchlist.")
+        return
+    title = results.iloc[selected_media[0]]["title"]
+    if title in watchlist:
+        label.config(text=f"{title} is already in your watchlist.")
+        return
+    watchlist.append(title)
+    watchlist_box.insert(tk.END, title)
+    save_watchlist()
+    label.config(text=f"{title} has been added to your watchlist.")
+
+def remove_from_watchlist():
+    selected_media = watchlist_box.curselection()
+    if not selected_media:
+        return
+    index = selected_media[0]
+    watchlist.pop(index) #Remove from python list
+    watchlist_box.delete(index) #Remove from on screen listbox
+    save_watchlist()
+
+
+#Button to add movie to watchlist
+add_button = tk.Button(window, text="Add to watch list", command=add_to_watchlist)
+add_button.pack()
+
+tk.Label(window, text="watchlist").pack()
+
+#exportselection=False keeps the selection in each list independent
+watchlist_box = tk.Listbox(window, exportselection=False)
+watchlist_box.pack()
+
+remove_button = tk.Button(window, text="Remove selected", command=remove_from_watchlist)
+remove_button.pack()
+#Displays the existing watchlist in the listbox
+for title in watchlist:
+    watchlist_box.insert(tk.END, title)
         
         
         
@@ -85,8 +159,10 @@ def show_details(event):
 #Shows details of selected film
 listbox.bind("<<ListboxSelect>>", show_details)
 
-button = tk.Button(window, text="Search", command=get_movie)
-button.pack()
+#Pressing Enter in the search box also runs the search
+entry.bind("<Return>", lambda event: get_movie())
+
+
 
 
 
