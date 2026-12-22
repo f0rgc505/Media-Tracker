@@ -1,6 +1,5 @@
-#Pandas lets us work with tables of data
-#pd gives it a shorted name to save us having to type 'pandas' each time we need to
-import pandas as pd
+#requests lets our program send web requests, which we use to talk to the TMDB API
+import requests
 
 #Provides us with a GUI for displayinh the data
 import tkinter as tk
@@ -11,17 +10,12 @@ import json
 #OS allows our program to interact with the oparating system. This allows us to store a local copy of the data
 import os
 
-movies = pd.read_csv("tmdb_5000_movies.csv")
-credits = pd.read_csv("tmdb_5000_credits.csv")
-
-#.fillna stops empty values from appearing as 'nan'
-#Only the text columns are filled, because filling number columns with "" causes a pandas warning
-text_columns = movies.select_dtypes(exclude="number").columns
-movies[text_columns] = movies[text_columns].fillna("")
+#Reads the API key from an environment variable so it never appears in the code
+API_KEY = os.environ.get("TMDB_API_KEY")
 
 
-#Starts as an empty table which will get continously updated with eachh searc
-results = movies.iloc[0:0]
+#Starts as an empty list which will get continously updated with eachh searc
+results = []
 
 watchlist_file = "watchlist.json"
 
@@ -50,23 +44,35 @@ def get_movie():
     listbox.delete(0, tk.END)
     label.config(text="")
 
-    #Checks to see if the name is in the movies table
-    #case=False ignores capital letters
-    #regex=False treats the title as a string and ignores any special characters. E.g: Suppose the user searches for S.W.A.T.. In regex, each . means "any character", so the pattern would also match things like "SxWxAxT" or just about any title with 4 letters in that arrangement. You'd get wrong matches. With regex=False, each . must be an actual full stop.
-    #na="False" treats stops the program from crashing if no results were found
-    results = movies[movies["title"].str.contains(name, case=False, regex=False, na=False)].reset_index(drop=True)
+    #Sends the search to TMDB. params adds ?api_key=...&query=... to the web address for us
+    try:
+        response = requests.get(
+            "https://api.themoviedb.org/3/search/movie",
+            params={"api_key": API_KEY, "query": name},
+            timeout=10,
+        )
+        #Raises an error if TMDB replied with a failure code (e.g. 401 for a bad key)
+        response.raise_for_status()
+    except requests.RequestException:
+        label.config(text="Could not reach TMDB. Check your internet connection and API key.")
+        return
+
+    #The reply is JSON; "results" holds a list of matching films (each one a dictionary)
+    results = response.json()["results"]
 
     #If no results found, display appropriate message
-    if results.empty:
+    if not results:
         #Text that will be displayed after the search button is pressed
         label.config(text="No results found for: " + name)
     
     else:
-        for title in results["title"]:
-            listbox.insert(tk.END, title)
+        for film in results:
+            listbox.insert(tk.END, film["title"])
 
 #Creates a window for the GUI
 window = tk.Tk()
+#Sets the initial size of the windows
+window.geometry("500x600")
 
 #Creates a text field
 entry = tk.Entry(window)
@@ -95,7 +101,7 @@ def add_to_watchlist():
     if  not selected_media:
         label.config(text="Please select a movie to add to your watchlist.")
         return
-    title = results.iloc[selected_media[0]]["title"]
+    title = results[selected_media[0]]["title"]
     if title in watchlist:
         label.config(text=f"{title} is already in your watchlist.")
         return
@@ -140,8 +146,8 @@ def show_details(event):
         return
 
     # chosen_title[0] is the position of the clicked item in the list,
-    # so iloc picks the matching row from the results
-    film = results.iloc[chosen_title[0]]
+    # so it picks the matching film from the results
+    film = results[chosen_title[0]]
 
     # Displays relevant information about the film
     label.config(
